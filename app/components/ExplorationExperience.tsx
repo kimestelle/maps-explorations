@@ -28,7 +28,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CameraOverlay } from "./CameraOverlay";
 import { FullMapDialog } from "./FullMapDialog";
-import { GeneratedJourneyTicket } from "./GeneratedJourneyTicket";
+import { GeneratedCollectible } from "./GeneratedCollectible";
 import { JourneyRouteCanvas } from "./JourneyRouteCanvas";
 import {
   JourneyOnboarding,
@@ -54,7 +54,7 @@ type FlowStage =
   | "intro"
   | "pocket"
   | "cue"
-  | "ticket"
+  | "collectible"
   | "detour"
   | "time-check"
   | "collected";
@@ -63,7 +63,7 @@ const stageOrder: FlowStage[] = [
   "intro",
   "pocket",
   "cue",
-  "ticket",
+  "collectible",
   "detour",
   "time-check",
   "collected",
@@ -73,7 +73,7 @@ const stageProgress: Record<FlowStage, number> = {
   intro: 0.68,
   pocket: 0.72,
   cue: 0.82,
-  ticket: 0.86,
+  collectible: 0.86,
   detour: 0.88,
   "time-check": 0.94,
   collected: 1,
@@ -83,7 +83,7 @@ const stageArtifacts: Record<FlowStage, number> = {
   intro: 0,
   pocket: 0,
   cue: 1,
-  ticket: 1,
+  collectible: 1,
   detour: 2,
   "time-check": 3,
   collected: 4,
@@ -92,6 +92,10 @@ const stageArtifacts: Record<FlowStage, number> = {
 type HumeTokenPayload = {
   accessToken: string;
   configId: string | null;
+};
+
+type CollectiblePayload = {
+  imageUrl: string;
 };
 
 function playAttentionCue() {
@@ -130,6 +134,88 @@ function speak(message: string, enabled: boolean) {
   window.speechSynthesis.speak(speech);
 }
 
+function createLocalCollectible(cue: ExplorationCue) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 768;
+  const context = canvas.getContext("2d");
+  if (!context) return undefined;
+
+  const tokens = getComputedStyle(document.documentElement);
+  const paper =
+    tokens.getPropertyValue("--color-background-surface").trim() || "Canvas";
+  const ink =
+    tokens.getPropertyValue("--color-text-primary").trim() || "CanvasText";
+  const accent =
+    tokens.getPropertyValue("--color-background-orange").trim() || ink;
+  let seed = Array.from(cue.id).reduce(
+    (value, character) => value + character.charCodeAt(0),
+    19,
+  );
+  const random = () => {
+    seed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    seed ^= seed + Math.imul(seed ^ (seed >>> 7), 61 | seed);
+    return ((seed ^ (seed >>> 14)) >>> 0) / 4_294_967_296;
+  };
+
+  context.fillStyle = paper;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.lineCap = "round";
+  context.lineJoin = "round";
+
+  for (let wash = 0; wash < 7; wash += 1) {
+    context.beginPath();
+    context.fillStyle = accent;
+    context.globalAlpha = 0.035 + random() * 0.055;
+    context.ellipse(
+      120 + random() * 528,
+      120 + random() * 528,
+      70 + random() * 180,
+      48 + random() * 150,
+      random() * Math.PI,
+      0,
+      Math.PI * 2,
+    );
+    context.fill();
+  }
+
+  context.strokeStyle = ink;
+  context.globalAlpha = 0.78;
+  for (let stroke = 0; stroke < 4; stroke += 1) {
+    context.beginPath();
+    context.lineWidth = 2 + random() * 3;
+    const startX = 90 + random() * 160;
+    const startY = 80 + random() * 600;
+    context.moveTo(startX, startY);
+    context.bezierCurveTo(
+      220 + random() * 160,
+      80 + random() * 600,
+      380 + random() * 180,
+      80 + random() * 600,
+      570 + random() * 110,
+      80 + random() * 600,
+    );
+    context.stroke();
+  }
+
+  context.fillStyle = ink;
+  for (let mark = 0; mark < 18; mark += 1) {
+    context.globalAlpha = 0.08 + random() * 0.18;
+    context.beginPath();
+    context.arc(
+      80 + random() * 608,
+      80 + random() * 608,
+      1 + random() * 5,
+      0,
+      Math.PI * 2,
+    );
+    context.fill();
+  }
+
+  context.globalAlpha = 1;
+  return canvas.toDataURL("image/jpeg", 0.88);
+}
+
 export function ExplorationExperience() {
   const {
     connect: connectHumeSocket,
@@ -159,6 +245,8 @@ export function ExplorationExperience() {
   const [mapOpen, setMapOpen] = useState(false);
   const [areaLabel, setAreaLabel] = useState<string | null>(null);
   const [isGeneratingCue, setIsGeneratingCue] = useState(false);
+  const [isGeneratingCollectible, setIsGeneratingCollectible] = useState(false);
+  const [collectibleError, setCollectibleError] = useState<string | null>(null);
   const [pendingCue, setPendingCue] = useState<ExplorationCue | null>(null);
   const watchIdRef = useRef<number | null>(null);
   const pointsRef = useRef(points);
@@ -168,6 +256,7 @@ export function ExplorationExperience() {
   const areaResolutionStartedRef = useRef(false);
 
   const activeCue = route.cues[activeCueIndex] ?? route.cues[0];
+  const latestArtifact = artifacts.at(-1);
   const distance = useMemo(() => journeyDistance(points), [points]);
   const visibleArtifactCount = Math.max(
     stageArtifacts[stage],
@@ -448,7 +537,7 @@ moving. The walker may skip any instruction.`,
 
   useAgentContext({
     description:
-      "The current Drift walking flow, including the visible stage, active spoken cue, approximate distance, and collected artifact count.",
+      "The current Drift walking flow, including the visible stage, active spoken cue, approximate distance, and collected image count.",
     value: {
       stage,
       route,
@@ -464,11 +553,11 @@ moving. The walker may skip any instruction.`,
   });
 
   useComponent({
-    name: "show_exploration_ticket",
+    name: "show_exploration_collectible",
     description:
-      "Issue an interactive, numbered Drift ticket for a wayfinding cue.",
+      "Reveal a hand-drawn visual collectible for a completed wayfinding cue.",
     parameters: explorationCueSchema,
-    render: GeneratedJourneyTicket,
+    render: GeneratedCollectible,
   });
 
   useFrontendTool(
@@ -528,6 +617,8 @@ moving. The walker may skip any instruction.`,
     setArtifacts([]);
     setAreaLabel(null);
     setPendingCue(null);
+    setCollectibleError(null);
+    setIsGeneratingCollectible(false);
     areaResolutionStartedRef.current = false;
     setStage("pocket");
     playAttentionCue();
@@ -567,30 +658,94 @@ moving. The walker may skip any instruction.`,
     activateCue(generatedCue ?? activeCue);
   };
 
-  const collectArtifact = (imageUrl?: string) => {
+  const collectArtifact = async (referenceImage?: string) => {
+    if (isGeneratingCollectible) return;
+
+    const artifactId = crypto.randomUUID();
+    const cueForCollectible = activeCue;
+    const location = points.at(-1);
+
     setArtifacts((current) => [
       ...current,
       {
-        id: crypto.randomUUID(),
+        id: artifactId,
         capturedAt: Date.now(),
-        imageUrl,
-        note: imageUrl ? "Something that stopped the route" : "A block in the path",
-        location: points.at(-1),
+        note: "A generated memory from the block in the path",
+        location,
       },
     ]);
     setCameraOpen(false);
-    setStage("ticket");
+    setStage("collectible");
+    setIsGeneratingCollectible(true);
+    setCollectibleError(null);
     playAttentionCue();
     void guideSpeak(
-      "You reached a block. I issued a ticket for this edge of the route.",
+      "You reached a block. Something from this part of the walk is taking shape.",
     );
     setPendingCue(null);
     void requestGeneratedCue("block_reached").then((nextCue) => {
       if (nextCue) setPendingCue(nextCue);
     });
+
+    try {
+      const response = await fetch("/api/exploration/collectible", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          destination,
+          area: areaLabel,
+          cue: cueForCollectible,
+          referenceImage,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error("Collectible generation failed");
+      }
+
+      const payload = (await response.json()) as Partial<CollectiblePayload>;
+      if (!payload.imageUrl?.startsWith("data:image/")) {
+        throw new Error("Collectible image was missing");
+      }
+
+      setArtifacts((current) =>
+        current.map((artifact) =>
+          artifact.id === artifactId
+            ? { ...artifact, imageUrl: payload.imageUrl }
+            : artifact,
+        ),
+      );
+      playAttentionCue();
+      void guideSpeak("It shimmered into your collection.");
+    } catch {
+      const localImage = createLocalCollectible(cueForCollectible);
+      setArtifacts((current) =>
+        current.map((artifact) =>
+          artifact.id === artifactId
+            ? {
+                ...artifact,
+                imageUrl: localImage,
+                note: "A locally drawn memory from the block in the path",
+              }
+            : artifact,
+        ),
+      );
+      setCollectibleError(
+        localImage
+          ? null
+          : "This memory did not finish drawing. You can still keep walking.",
+      );
+      if (localImage) {
+        playAttentionCue();
+        void guideSpeak("A local sketch shimmered into your collection.");
+      }
+    } finally {
+      setIsGeneratingCollectible(false);
+    }
   };
 
-  const continueFromTicket = () => {
+  const continueFromCollectible = () => {
     setStage("detour");
     playAttentionCue();
     void guideSpeak(
@@ -643,6 +798,8 @@ moving. The walker may skip any instruction.`,
     setAreaLabel(null);
     setPendingCue(null);
     setMapOpen(false);
+    setCollectibleError(null);
+    setIsGeneratingCollectible(false);
     areaResolutionStartedRef.current = false;
   };
 
@@ -698,10 +855,13 @@ moving. The walker may skip any instruction.`,
                   artifactCount={visibleArtifactCount}
                   distance={distance}
                   elapsedMinutes={elapsedMinutes}
+                  latestArtifact={latestArtifact}
+                  isGeneratingCollectible={isGeneratingCollectible}
+                  collectibleError={collectibleError}
                   voiceLabel={voiceLabel}
                   onToggleVoice={toggleVoice}
                   onOpenMap={() => setMapOpen(true)}
-                  onReachBlock={() => collectArtifact()}
+                  onReachBlock={() => void collectArtifact()}
                   onCollect={() => setCameraOpen(true)}
                 />
               )}
@@ -713,14 +873,15 @@ moving. The walker may skip any instruction.`,
               onStart={startTracking}
               onPocketContinue={beginCue}
               onCollect={() => setCameraOpen(true)}
-              onReachBlock={() => collectArtifact()}
-              onTicketContinue={continueFromTicket}
+              onReachBlock={() => void collectArtifact()}
+              onCollectibleContinue={continueFromCollectible}
               onAcceptDetour={chooseDetour}
               onSkipDetour={skipDetour}
               onRetour={skipDetour}
               onDestination={finishJourney}
               onReset={resetJourney}
               isGeneratingCue={isGeneratingCue}
+              isGeneratingCollectible={isGeneratingCollectible}
               onSave={() =>
                 void downloadJourneyKeepsake({
                   title: route.title,
@@ -736,7 +897,7 @@ moving. The walker may skip any instruction.`,
 
       {onboardingStage === "done" && cameraOpen && (
         <CameraOverlay
-          onCapture={collectArtifact}
+          onCapture={(imageUrl) => void collectArtifact(imageUrl)}
           onClose={() => setCameraOpen(false)}
         />
       )}
@@ -763,6 +924,9 @@ type RouteContentProps = {
   artifactCount: number;
   distance: number;
   elapsedMinutes: number;
+  latestArtifact?: JourneyArtifact;
+  isGeneratingCollectible: boolean;
+  collectibleError: string | null;
   voiceLabel: string;
   onToggleVoice: () => void;
   onOpenMap: () => void;
@@ -780,6 +944,9 @@ function RouteContent({
   artifactCount,
   distance,
   elapsedMinutes,
+  latestArtifact,
+  isGeneratingCollectible,
+  collectibleError,
   voiceLabel,
   onToggleVoice,
   onOpenMap,
@@ -800,10 +967,13 @@ function RouteContent({
     );
   }
 
-  if (stage === "ticket") {
+  if (stage === "collectible") {
     return (
-      <GeneratedTicketArrival
+      <GeneratedCollectibleArrival
         cue={cue}
+        imageUrl={latestArtifact?.imageUrl}
+        isLoading={isGeneratingCollectible}
+        errorMessage={collectibleError}
         voiceLabel={voiceLabel}
         onToggleVoice={onToggleVoice}
         onOpenMap={onOpenMap}
@@ -827,9 +997,9 @@ function RouteContent({
       title: cue.instruction,
       supporting: cue.permission,
     },
-    ticket: {
-      title: "Your ticket was issued.",
-      supporting: "Stamp it or keep the stub before you continue.",
+    collectible: {
+      title: "A memory gathered here.",
+      supporting: "It belongs to this walk, not the fastest route.",
     },
     detour: {
       title: "Happy hour starts in 30 minutes.",
@@ -902,26 +1072,32 @@ function RouteContent({
   );
 }
 
-function GeneratedTicketArrival({
+function GeneratedCollectibleArrival({
   cue,
+  imageUrl,
+  isLoading,
+  errorMessage,
   voiceLabel,
   onToggleVoice,
   onOpenMap,
 }: {
   cue: ExplorationCue;
+  imageUrl?: string;
+  isLoading: boolean;
+  errorMessage: string | null;
   voiceLabel: string;
   onToggleVoice: () => void;
   onOpenMap: () => void;
 }) {
   return (
     <VStack
-      className="generated-ticket-arrival"
+      className="generated-collectible-arrival"
       height="100%"
       padding={4}
       gap={4}
     >
       <HStack as="header" hAlign="between" vAlign="center" gap={3}>
-        <Text type="code">BLOCK FOUND / TICKET ISSUED</Text>
+        <Text type="code">BLOCK FOUND / IMAGE COLLECTED</Text>
         <HStack gap={1} vAlign="center">
           <Button
             className="map-toggle"
@@ -931,7 +1107,7 @@ function GeneratedTicketArrival({
             onClick={onOpenMap}
           />
           <Button
-            className="ticket-voice-control"
+            className="collectible-voice-control"
             label={voiceLabel}
             variant="ghost"
             size="sm"
@@ -941,26 +1117,33 @@ function GeneratedTicketArrival({
       </HStack>
 
       <VStack
-        className="generated-ticket-card-wrap"
+        className="generated-collectible-wrap"
         height="fill"
         hAlign="center"
         vAlign="center"
         gap={3}
       >
         <Text type="code" color="secondary">
-          GENERATED FOR THIS PART OF THE WALK
+          {isLoading ? "MATERIALIZING FROM THIS PART OF THE WALK" : "KEPT FROM THIS PART OF THE WALK"}
         </Text>
-        <GeneratedJourneyTicket {...cue} />
+        <GeneratedCollectible
+          {...cue}
+          imageUrl={imageUrl}
+          isLoading={isLoading}
+          errorMessage={errorMessage}
+        />
       </VStack>
 
       <Text
-        className="generated-ticket-instruction"
+        className="generated-collectible-instruction"
         type="supporting"
         color="secondary"
         justify="center"
         textWrap="balance"
       >
-        Tap to stamp the ticket. Keep the stub if you want it in the journey.
+        {imageUrl
+          ? "The shimmer settles into a hand-drawn memory you can keep with the route."
+          : "Stay here for a moment while the walk becomes an image."}
       </Text>
     </VStack>
   );
@@ -1139,13 +1322,14 @@ function FlowFooter({
   onPocketContinue,
   onCollect,
   onReachBlock,
-  onTicketContinue,
+  onCollectibleContinue,
   onAcceptDetour,
   onSkipDetour,
   onRetour,
   onDestination,
   onReset,
   isGeneratingCue,
+  isGeneratingCollectible,
   onSave,
 }: {
   stage: FlowStage;
@@ -1153,13 +1337,14 @@ function FlowFooter({
   onPocketContinue: () => void | Promise<void>;
   onCollect: () => void;
   onReachBlock: () => void;
-  onTicketContinue: () => void;
+  onCollectibleContinue: () => void;
   onAcceptDetour: () => void;
   onSkipDetour: () => void | Promise<void>;
   onRetour: () => void | Promise<void>;
   onDestination: () => void;
   onReset: () => void;
   isGeneratingCue: boolean;
+  isGeneratingCollectible: boolean;
   onSave: () => void;
 }) {
   return (
@@ -1204,13 +1389,20 @@ function FlowFooter({
           />
         </VStack>
       )}
-      {stage === "ticket" && (
+      {stage === "collectible" && (
         <Button
-          label="continue with this ticket"
+          label={
+            isGeneratingCollectible
+              ? "materializing your image"
+              : isGeneratingCue
+                ? "drawing your next cue"
+                : "continue walking"
+          }
           variant="primary"
           size="lg"
           width="100%"
-          onClick={onTicketContinue}
+          isDisabled={isGeneratingCollectible}
+          onClick={onCollectibleContinue}
         />
       )}
       {stage === "detour" && (
@@ -1272,7 +1464,7 @@ function stageLabel(stage: RouteContentProps["stage"]) {
     intro: "READY WHEN YOU ARE",
     pocket: "POCKET MODE",
     cue: "LISTEN FOR THE TAP",
-    ticket: "TICKET ISSUED",
+    collectible: "IMAGE COLLECTED",
     detour: "A POSSIBLE DETOUR",
     collected: "JOURNEY COLLECTED",
   };

@@ -39,11 +39,12 @@ test("keeps the visible route road-free and camera artifacts local", async () =>
     camera,
     experience,
     exploration,
-    generatedTicket,
+    generatedCollectible,
     onboarding,
     globalStyles,
     humeTokenRoute,
     openAiCueRoute,
+    openAiCollectibleRoute,
     fullMapDialog,
     explorationMap,
     exampleEnvironment,
@@ -59,7 +60,7 @@ test("keeps the visible route road-free and camera artifacts local", async () =>
     ),
     readFile(new URL("../app/lib/exploration.ts", import.meta.url), "utf8"),
     readFile(
-      new URL("../app/components/GeneratedJourneyTicket.tsx", import.meta.url),
+      new URL("../app/components/GeneratedCollectible.tsx", import.meta.url),
       "utf8",
     ),
     readFile(
@@ -73,6 +74,10 @@ test("keeps the visible route road-free and camera artifacts local", async () =>
     ),
     readFile(
       new URL("../app/api/exploration/cue/route.ts", import.meta.url),
+      "utf8",
+    ),
+    readFile(
+      new URL("../app/api/exploration/collectible/route.ts", import.meta.url),
       "utf8",
     ),
     readFile(
@@ -96,13 +101,13 @@ test("keeps the visible route road-free and camera artifacts local", async () =>
   assert.match(exploration, /Spot a red vehicle/);
   assert.match(exploration, /leaves or branches come within arm’s reach/);
   assert.match(exploration, /Never pursue it or cross against the signal/);
-  assert.match(generatedTicket, /ClickableCard/);
-  assert.match(generatedTicket, /DRIFT \/ WALK TICKET/);
-  assert.match(generatedTicket, /stamp ticket/);
-  assert.match(generatedTicket, /keep the stub/);
-  assert.match(experience, /setStage\("ticket"\)/);
-  assert.match(experience, /<GeneratedJourneyTicket \{\.\.\.cue\} \/>/);
-  assert.match(experience, /continue with this ticket/);
+  assert.match(generatedCollectible, /GeneratedCollectible/);
+  assert.match(generatedCollectible, /AspectRatio/);
+  assert.match(generatedCollectible, /collectible-media-ready/);
+  assert.match(generatedCollectible, /Tap the image to let it shimmer again/);
+  assert.match(experience, /setStage\("collectible"\)/);
+  assert.match(experience, /<GeneratedCollectible/);
+  assert.doesNotMatch(experience, /ticket/i);
   assert.match(experience, /\/figma\/route-sun\.svg/);
   assert.match(experience, /\/figma\/route-neighborhood\.svg/);
   assert.match(experience, /Complete cue:/);
@@ -125,6 +130,17 @@ test("keeps the visible route road-free and camera artifacts local", async () =>
   assert.match(openAiCueRoute, /process\.env\.OPENAI_API_KEY/);
   assert.match(openAiCueRoute, /json_schema/);
   assert.match(openAiCueRoute, /store: false/);
+  assert.match(
+    openAiCollectibleRoute,
+    /https:\/\/api\.openai\.com\/v1\/images\/generations/,
+  );
+  assert.match(openAiCollectibleRoute, /process\.env\.OPENAI_API_KEY/);
+  assert.match(openAiCollectibleRoute, /gpt-image-2/);
+  assert.match(openAiCollectibleRoute, /quality: "low"/);
+  assert.match(globalStyles, /@keyframes collectible-shimmer-sweep/);
+  assert.match(globalStyles, /var\(--color-background-purple\)/);
+  assert.match(globalStyles, /var\(--color-background-orange\)/);
+  assert.match(globalStyles, /var\(--color-background-teal\)/);
   assert.match(fullMapDialog, /variant="fullscreen"/);
   assert.match(fullMapDialog, /The whole map/);
   assert.match(explorationMap, /loadGoogleMapsLibrary/);
@@ -132,6 +148,7 @@ test("keeps the visible route road-free and camera artifacts local", async () =>
   assert.match(exampleEnvironment, /HUME_API_KEY=/);
   assert.match(exampleEnvironment, /HUME_SECRET_KEY=/);
   assert.match(exampleEnvironment, /OPENAI_API_KEY=/);
+  assert.match(exampleEnvironment, /OPENAI_IMAGE_MODEL=gpt-image-2/);
   assert.match(exampleEnvironment, /NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=/);
   assert.doesNotMatch(
     exampleEnvironment,
