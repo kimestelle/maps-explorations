@@ -1,12 +1,11 @@
 "use client";
 
-import type { CSSProperties, PointerEvent } from "react";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import type { ExplorationCue } from "../lib/exploration";
-
-type MaterialStyle = CSSProperties & {
-  "--material-light-x"?: string;
-  "--material-light-y"?: string;
-};
 
 const senseLabels: Record<ExplorationCue["sense"], string> = {
   sight: "look",
@@ -22,33 +21,20 @@ export function GeneratedCueCard({
   durationMinutes,
   permission,
 }: ExplorationCue) {
-  const moveLight = (event: PointerEvent<HTMLElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - bounds.left) / bounds.width) * 100;
-    const y = ((event.clientY - bounds.top) / bounds.height) * 100;
-    event.currentTarget.style.setProperty("--material-light-x", `${x}%`);
-    event.currentTarget.style.setProperty("--material-light-y", `${y}%`);
-  };
-
   return (
-    <article
-      className="generated-surface"
-      onPointerMove={moveLight}
-      style={
-        {
-          "--material-light-x": "72%",
-          "--material-light-y": "18%",
-        } as MaterialStyle
-      }
-    >
-      <div className="generated-surface__optics">
-        <div className="cue-meta">
-          <span>{senseLabels[sense]}</span>
-          <span>{durationMinutes} min</span>
-        </div>
-        <p className="cue-instruction">{instruction}</p>
-        <p className="cue-permission">{permission}</p>
-      </div>
-    </article>
+    <Card className="generated-surface" padding={5}>
+      <VStack minHeight="100%" vAlign="between" gap={5}>
+        <HStack hAlign="between" gap={3}>
+          <Text type="code">{senseLabels[sense]}</Text>
+          <Text type="code">{durationMinutes} min</Text>
+        </HStack>
+        <Heading level={2} type="display-3" textWrap="balance">
+          {instruction}
+        </Heading>
+        <Text type="supporting" color="secondary">
+          {permission}
+        </Text>
+      </VStack>
+    </Card>
   );
 }

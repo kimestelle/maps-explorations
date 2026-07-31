@@ -1,5 +1,14 @@
 "use client";
 
+import { Button } from "@astryxdesign/core/Button";
+import {
+  Layout,
+  LayoutContent,
+  LayoutFooter,
+  LayoutHeader,
+} from "@astryxdesign/core/Layout";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import { useEffect, useRef, useState } from "react";
 
 type CameraOverlayProps = {
@@ -14,7 +23,6 @@ export function CameraOverlay({ onCapture, onClose }: CameraOverlayProps) {
 
   useEffect(() => {
     let cancelled = false;
-
     navigator.mediaDevices
       ?.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
@@ -32,7 +40,7 @@ export function CameraOverlay({ onCapture, onClose }: CameraOverlayProps) {
         }
       })
       .catch(() => {
-        setError("Camera unavailable. You can still leave a marker here.");
+        setError("Camera unavailable. Leave a marker instead.");
       });
 
     return () => {
@@ -49,8 +57,7 @@ export function CameraOverlay({ onCapture, onClose }: CameraOverlayProps) {
     }
 
     const canvas = document.createElement("canvas");
-    const maxWidth = 960;
-    const scale = Math.min(1, maxWidth / video.videoWidth);
+    const scale = Math.min(1, 960 / video.videoWidth);
     canvas.width = video.videoWidth * scale;
     canvas.height = video.videoHeight * scale;
     canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -58,41 +65,58 @@ export function CameraOverlay({ onCapture, onClose }: CameraOverlayProps) {
   };
 
   return (
-    <section className="camera-overlay" aria-label="Camera view">
+    <aside className="camera-overlay" aria-label="Collect this place">
       <video ref={videoRef} className="camera-feed" muted playsInline />
-      <div className="camera-shade" />
-      <header className="camera-header">
-        <button type="button" className="round-control light" onClick={onClose}>
-          <CloseIcon />
-          <span className="sr-only">Close camera</span>
-        </button>
-        <p>Collect what stopped you</p>
-        <span className="camera-local">stays on this device</span>
-      </header>
-
-      <div className="camera-reticle" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-      </div>
-
-      {error && <p className="camera-error">{error}</p>}
-
-      <footer className="camera-footer">
-        <button type="button" className="shutter" onClick={capture}>
-          <span />
-          <span className="sr-only">{error ? "Leave a marker" : "Take photo"}</span>
-        </button>
-      </footer>
-    </section>
-  );
-}
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="m6 6 12 12M18 6 6 18" />
-    </svg>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader className="camera-header" padding={4}>
+            <VStack hAlign="center" gap={1}>
+              <Text type="label" color="inherit">
+                Collect what stopped you
+              </Text>
+              <Text type="supporting" color="inherit">
+                This stays on your device.
+              </Text>
+            </VStack>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent
+            className="camera-content"
+            padding={4}
+            isScrollable={false}
+          >
+            <VStack height="100%" hAlign="center" vAlign="center">
+              {error && (
+                <Text type="body" color="inherit" justify="center">
+                  {error}
+                </Text>
+              )}
+            </VStack>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter className="camera-actions" padding={4}>
+            <VStack gap={2}>
+              <Button
+                label={error ? "leave a marker" : "collect this"}
+                variant="primary"
+                size="lg"
+                width="100%"
+                onClick={capture}
+              />
+              <Button
+                label="close camera"
+                variant="ghost"
+                size="md"
+                width="100%"
+                onClick={onClose}
+              />
+            </VStack>
+          </LayoutFooter>
+        }
+      />
+    </aside>
   );
 }

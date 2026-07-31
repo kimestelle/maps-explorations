@@ -30,18 +30,14 @@ test("server-renders the Drift exploration instrument", async () => {
 
   const html = await response.text();
   assert.match(html, /<title>Drift — a path that appears by walking<\/title>/i);
-  assert.match(html, />Drift</);
+  assert.match(html, /DRIFT \/ 01 OF 06/i);
   assert.match(html, /start walking/i);
-  assert.match(html, /a path that appears by walking/i);
-  assert.match(html, /map preview/i);
+  assert.match(html, /PREPARING THE ROUTE/i);
+  assert.match(html, /Let the route arrive slowly/i);
 });
 
-test("keeps the Google Maps key out of source and camera artifacts local", async () => {
-  const [map, camera, experience, exampleEnvironment] = await Promise.all([
-    readFile(
-      new URL("../app/components/ExplorationMap.tsx", import.meta.url),
-      "utf8",
-    ),
+test("keeps the visible route road-free and camera artifacts local", async () => {
+  const [camera, experience, exampleEnvironment] = await Promise.all([
     readFile(
       new URL("../app/components/CameraOverlay.tsx", import.meta.url),
       "utf8",
@@ -53,11 +49,9 @@ test("keeps the Google Maps key out of source and camera artifacts local", async
     readFile(new URL("../.env.example", import.meta.url), "utf8"),
   ]);
 
-  assert.match(map, /NEXT_PUBLIC_GOOGLE_MAPS_API_KEY/);
-  assert.match(map, /disableDefaultUI:\s*true/);
-  assert.match(map, /DiscoveryProjection/);
   assert.match(camera, /getUserMedia/);
   assert.match(camera, /toDataURL\("image\/jpeg"/);
+  assert.doesNotMatch(experience, /ExplorationMap/);
   assert.doesNotMatch(experience, /fetch\([^)]*imageUrl/);
   assert.match(exampleEnvironment, /NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=/);
   assert.doesNotMatch(

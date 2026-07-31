@@ -1,20 +1,23 @@
 # Drift
 
 Drift is a low-attention exploration instrument. It records the route a person
-actually walks, gradually reveals nearby road outlines, speaks sensory cues,
-and turns the accumulated path and discoveries into a keepsake.
+actually walks, reveals only the path itself, speaks sensory cues, and turns
+the accumulated line and discoveries into a keepsake.
 
 ## What is working
 
-- Google Maps JavaScript API road-outline layer with labels, POIs, buildings,
-  and default controls removed.
-- A fog canvas that reveals the map around recorded GPS points.
+- A six-stage mobile flow: start, pocket mode, live cue, detour decision,
+  time-aware pause, and collected journey.
+- Astryx `AppShell`, `Layout`, stack, text, button, group, card, and neutral
+  theme components for the interface structure and actions.
+- A road-free route canvas that shows only the path and collected markers.
+- GPS tracking that gradually completes the path without exposing a basemap.
 - Browser location tracking that draws the walk rather than calculating a
   destination route.
 - Spoken CopilotKit cues, a small audio signal, and supported-device vibration.
 - A device-local camera view for collecting artifacts along the path.
 - A downloadable PNG route drawing at the end of an exploration.
-- A no-key preview map so the whole interaction can be explored immediately.
+- A no-key route preview so the whole interaction can be explored immediately.
 - Sandpaper material on AI-generated cues and collected-object stamps.
 
 ## CopilotKit contract
@@ -30,8 +33,8 @@ and turns the accumulated path and discoveries into a keepsake.
 Copy `.env.example` to `.env.local` and add:
 
 - `OPENAI_API_KEY` for the CopilotKit guide.
-- `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` for local road outlines. Enable the Maps
-  JavaScript API for the key and restrict it to the app's allowed web origins.
+- `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is reserved for future route services; the
+  current road-free interface does not render a Google basemap.
 
 Then run:
 

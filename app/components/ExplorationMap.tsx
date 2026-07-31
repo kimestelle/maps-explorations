@@ -68,63 +68,12 @@ function loadMaps(key: string) {
   return mapsLibraryPromise;
 }
 
-function routePath(points: JourneyPoint[]) {
-  if (points.length < 2) {
-    return "M 18 72 C 28 60, 33 48, 48 45 S 67 23, 83 31 S 91 55, 106 49 S 124 30, 142 38 S 153 66, 177 58";
-  }
-
-  const latitudes = points.map((point) => point.lat);
-  const longitudes = points.map((point) => point.lng);
-  const minLat = Math.min(...latitudes);
-  const maxLat = Math.max(...latitudes);
-  const minLng = Math.min(...longitudes);
-  const maxLng = Math.max(...longitudes);
-  const latRange = Math.max(maxLat - minLat, 0.0001);
-  const lngRange = Math.max(maxLng - minLng, 0.0001);
-
-  return points
-    .map((point, index) => {
-      const x = 18 + ((point.lng - minLng) / lngRange) * 164;
-      const y = 82 - ((point.lat - minLat) / latRange) * 64;
-      return `${index === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(" ");
-}
-
-function FallbackMap({ points, isLive }: Pick<ExplorationMapProps, "points" | "isLive">) {
+function FallbackMap() {
   return (
-    <div className="fallback-map" aria-label="Preview road-outline map">
-      <svg
-        className="fallback-map__roads"
-        viewBox="0 0 200 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <path d="M-12 18 C30 8 56 22 93 14 S154 4 214 19" />
-        <path d="M-6 62 C26 51 48 62 75 56 S127 42 210 53" />
-        <path d="M21 -8 C30 22 20 48 34 108" />
-        <path d="M67 -8 C58 28 79 50 74 108" />
-        <path d="M119 -8 C103 29 127 66 112 108" />
-        <path d="M162 -8 C148 27 171 51 159 108" />
-        <path d="M-10 88 C31 80 53 92 94 82 S158 70 213 84" />
-      </svg>
-      <svg
-        className="fallback-map__journey"
-        viewBox="0 0 200 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <path d={routePath(points)} />
-      </svg>
-      <div className="fallback-map__fog" />
-      <div className={`map-position-dot ${isLive ? "is-live" : ""}`} aria-hidden="true">
-        <span />
-      </div>
-      <p className="map-key-note">
-        <span />
-        map preview · add a Google Maps key for local roads
-      </p>
-    </div>
+    <section
+      className="fallback-map"
+      aria-label="Abstract road-outline map preview"
+    />
   );
 }
 
@@ -134,7 +83,7 @@ export function ExplorationMap({
   isLive,
 }: ExplorationMapProps) {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-  const containerRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLElement>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const pathRef = useRef<google.maps.Polyline | null>(null);
   const artifactCirclesRef = useRef<google.maps.Circle[]>([]);
@@ -290,16 +239,17 @@ export function ExplorationMap({
   }, [artifacts, mapReady]);
 
   if (!apiKey || mapFailed) {
-    return <FallbackMap points={points} isLive={isLive} />;
+    return <FallbackMap />;
   }
 
   return (
-    <div className="google-map-shell">
-      <div ref={containerRef} className="google-map" aria-label="Discovered road outlines" />
+    <section className="google-map-shell">
+      <section
+        ref={containerRef}
+        className="google-map"
+        aria-label="Discovered road outlines"
+      />
       <canvas ref={fogCanvasRef} className="discovery-fog" aria-hidden="true" />
-      <div className={`map-position-dot ${isLive ? "is-live" : ""}`} aria-hidden="true">
-        <span />
-      </div>
-    </div>
+    </section>
   );
 }
