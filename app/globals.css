@@ -1,4 +1,5 @@
-@import "tailwindcss";
+@import "tailwindcss/theme.css" layer(tailwind-theme);
+@import "tailwindcss/utilities.css" layer(tailwind-utilities);
 
 :root {
   --route-ink: var(--color-text-primary, CanvasText);
@@ -12,6 +13,8 @@
 
 html,
 body {
+  width: 100%;
+  height: 100%;
   min-height: 100%;
   margin: 0;
   overflow: hidden;
@@ -25,19 +28,120 @@ input {
 }
 
 .flow-shell {
-  width: 100%;
+  inline-size: 100%;
   max-width: calc(var(--spacing-12) * 9);
-  min-height: 100dvh;
+  block-size: 100dvh;
+  min-block-size: 100dvh;
   margin-inline: auto;
   overflow: hidden;
   background: var(--color-background-surface);
   box-shadow: var(--shadow-high);
 }
 
-.flow-shell > main,
+.flow-shell > .astryx-layout,
+.flow-shell .astryx-layout-content,
 .flow-content,
 .route-stage {
+  min-width: 0;
   min-height: 0;
+}
+
+.journey-onboarding {
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-background-surface);
+}
+
+.journey-onboarding-center {
+  inline-size: 100%;
+  min-inline-size: 0;
+  transform: translateY(calc(var(--spacing-8) * -1));
+}
+
+.journey-onboarding-form-layout {
+  inline-size: min(100%, calc(var(--spacing-12) * 4.6));
+}
+
+.journey-onboarding-form {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.journey-onboarding-field.astryx-text-input,
+.journey-onboarding-selector.astryx-selector {
+  min-block-size: var(--size-element-lg);
+  padding-inline: 0;
+  border-width: 0 0 var(--border-width);
+  border-color: var(--color-border);
+  border-radius: var(--radius-none);
+  background: transparent;
+  box-shadow: none;
+}
+
+.journey-onboarding-field.astryx-text-input:hover,
+.journey-onboarding-field.astryx-text-input:focus-within,
+.journey-onboarding-selector.astryx-selector:hover,
+.journey-onboarding-selector.astryx-selector:focus-within {
+  border-color: var(--color-border-emphasized);
+  box-shadow: none;
+}
+
+.journey-onboarding-field.astryx-text-input input,
+.journey-onboarding-selector.astryx-selector button {
+  padding-inline: 0;
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-normal);
+  color: var(--color-text-primary);
+}
+
+.journey-onboarding-field.astryx-text-input input::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 0.52;
+}
+
+.journey-onboarding-starting {
+  background-image:
+    repeating-linear-gradient(
+      98deg,
+      color-mix(in srgb, var(--color-text-primary) 1.5%, transparent) 0,
+      transparent var(--spacing-0-5),
+      color-mix(in srgb, var(--color-background-surface) 10%, transparent)
+        var(--spacing-1)
+    ),
+    linear-gradient(
+      150deg,
+      var(--color-background-surface) 28%,
+      color-mix(
+          in srgb,
+          var(--color-background-orange) 64%,
+          var(--color-background-surface)
+        )
+        138%
+    );
+}
+
+.journey-onboarding-starting .journey-onboarding-center {
+  transform: none;
+}
+
+.journey-onboarding-start-copy {
+  inline-size: calc(var(--spacing-12) * 3.4);
+  font-size: var(--font-size-xl);
+  line-height: var(--text-display-3-leading);
+  animation: journey-copy-arrive var(--duration-slow) var(--ease-standard) both;
+}
+
+@keyframes journey-copy-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(var(--spacing-2));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .flow-content {
@@ -84,9 +188,245 @@ input {
   color: var(--color-text-secondary);
 }
 
+.map-toggle {
+  color: var(--color-text-primary);
+}
+
+.route-overlay-controls {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: var(--spacing-2);
+  inset-inline-end: var(--spacing-2);
+}
+
+.hume-voice-control.astryx-button {
+  border: var(--border-width) solid
+    color-mix(in srgb, var(--color-border-orange) 48%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-background-surface) 72%,
+    transparent
+  );
+  backdrop-filter: blur(var(--spacing-2));
+}
+
+.hume-voice-control.astryx-button::before {
+  width: var(--spacing-2);
+  height: var(--spacing-2);
+  border-radius: var(--radius-full);
+  background: var(--color-background-orange);
+  box-shadow: 0 0 0 var(--border-width)
+    color-mix(in srgb, var(--color-border-orange) 64%, transparent);
+  content: "";
+  animation: hume-voice-breathe calc(var(--duration-slow) * 2)
+    var(--ease-standard) infinite alternate;
+}
+
+@keyframes hume-voice-breathe {
+  from {
+    opacity: 0.42;
+    transform: scale(0.78);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.google-map-shell,
+.google-map,
+.fallback-map {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.google-map-shell {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-background-muted);
+}
+
+.google-map {
+  background:
+    linear-gradient(
+      var(--color-background-muted),
+      var(--color-background-surface)
+    );
+}
+
+.fallback-map {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--color-border) 62%, transparent)
+        var(--border-width),
+      transparent var(--border-width)
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--color-border) 62%, transparent)
+        var(--border-width),
+      transparent var(--border-width)
+    );
+  background-size:
+    calc(var(--spacing-12) + var(--spacing-5))
+      calc(var(--spacing-12) + var(--spacing-5)),
+    calc(var(--spacing-12) + var(--spacing-5))
+      calc(var(--spacing-12) + var(--spacing-5));
+}
+
 .route-visual {
   position: relative;
   min-height: 0;
+}
+
+.figma-route-scene {
+  --survey-grid-step: calc(var(--spacing-12) + var(--spacing-5));
+  --survey-grid-line: color-mix(
+    in srgb,
+    var(--color-text-secondary) 18%,
+    transparent
+  );
+  --survey-grid-point: color-mix(
+    in srgb,
+    var(--color-text-primary) 66%,
+    transparent
+  );
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--color-background-surface);
+  background-image:
+    radial-gradient(
+      circle at 0 0,
+      var(--survey-grid-point) 0 var(--border-width-thick),
+      transparent calc(var(--border-width-thick) + var(--border-width))
+    ),
+    linear-gradient(
+      to right,
+      var(--survey-grid-line) 0 var(--border-width),
+      transparent var(--border-width)
+    ),
+    linear-gradient(
+      to bottom,
+      var(--survey-grid-line) 0 var(--border-width),
+      transparent var(--border-width)
+    ),
+    linear-gradient(
+      150deg,
+      var(--color-background-surface) 28%,
+      color-mix(
+          in srgb,
+          var(--color-background-orange) 54%,
+          var(--color-background-surface)
+        )
+        138%
+    );
+  background-position:
+    var(--spacing-6) var(--spacing-6),
+    var(--spacing-6) var(--spacing-6),
+    var(--spacing-6) var(--spacing-6),
+    center;
+  background-size:
+    var(--survey-grid-step) var(--survey-grid-step),
+    var(--survey-grid-step) var(--survey-grid-step),
+    var(--survey-grid-step) var(--survey-grid-step),
+    100% 100%;
+}
+
+.figma-route-label {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: var(--spacing-4);
+  inset-inline-start: calc(var(--spacing-4) + var(--spacing-0-5));
+  letter-spacing: 0.03em;
+}
+
+.figma-route-line {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 13.15%;
+  inset-inline-start: 27.73%;
+  width: 45.04%;
+  height: 63.85%;
+}
+
+.figma-route-marker.astryx-button {
+  position: absolute;
+  z-index: 6;
+  inset-block-start: 74.9%;
+  inset-inline-start: 31.7%;
+  width: calc(var(--spacing-6) + var(--spacing-2));
+  min-width: 0;
+  height: calc(var(--spacing-6) + var(--spacing-2));
+  min-height: 0;
+  padding: var(--spacing-1);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  box-shadow: none;
+}
+
+.figma-route-marker.astryx-button img {
+  width: var(--spacing-6);
+  height: auto;
+}
+
+.figma-route-artifact {
+  position: absolute;
+  z-index: 4;
+  width: calc(var(--spacing-12) - var(--spacing-0-5));
+  height: auto;
+}
+
+.figma-route-artifact-one {
+  inset-block-start: 66.9%;
+  inset-inline-start: 23.7%;
+  transform: rotate(60.59deg);
+}
+
+.figma-route-artifact-two {
+  inset-block-start: 62.9%;
+  inset-inline-start: 36.2%;
+  transform: rotate(81.13deg);
+}
+
+.figma-route-cue.astryx-clickable-card {
+  position: absolute;
+  z-index: 8;
+  inset-inline: var(--spacing-4);
+  inset-block-end: var(--spacing-4);
+  display: flex;
+  min-height: calc(var(--spacing-12) * 2.625);
+  align-items: center;
+  justify-content: center;
+  border: calc(var(--border-width-thick) * 2.5) solid
+    color-mix(
+      in srgb,
+      var(--color-background-orange) 36%,
+      var(--color-background-surface)
+    );
+  border-radius: var(--radius-page);
+  background: color-mix(
+    in srgb,
+    var(--color-background-surface) 94%,
+    transparent
+  );
+  box-shadow: none;
+  backdrop-filter: blur(var(--spacing-1));
+}
+
+.figma-route-cue.astryx-clickable-card:hover,
+.figma-route-cue.astryx-clickable-card:focus-visible {
+  transform: translateY(calc(var(--spacing-0-5) * -1));
+  box-shadow: var(--shadow-low);
+}
+
+.figma-route-cue .astryx-heading {
+  max-width: calc(var(--spacing-12) * 6.2);
+  font-weight: var(--font-weight-normal);
 }
 
 .journey-route-canvas {
@@ -215,23 +555,328 @@ input {
   border-radius: var(--radius-page);
 }
 
-.generated-surface {
+.generated-ticket {
+  position: relative;
+  isolation: isolate;
   min-height: calc(var(--spacing-12) * 5);
-  border-color: var(--color-border-orange);
-  background-color: var(--color-background-orange);
+  overflow: hidden;
+  border-color: color-mix(
+    in srgb,
+    var(--color-text-primary) 62%,
+    var(--color-border-orange)
+  );
+  border-radius: var(--radius-lg);
+  background-color: color-mix(
+    in srgb,
+    var(--color-background-orange) 74%,
+    var(--color-background-surface)
+  );
   background-image:
     radial-gradient(
       ellipse at 72% 18%,
-      color-mix(in srgb, var(--color-background-surface) 48%, transparent),
+      color-mix(in srgb, var(--color-background-surface) 72%, transparent),
+      transparent 62%
+    );
+  box-shadow:
+    var(--shadow-med),
+    inset 0 0 0 var(--border-width)
+      color-mix(in srgb, var(--color-background-surface) 52%, transparent);
+  transform: rotate(-0.35deg);
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.generated-ticket-arrival {
+  --survey-grid-step: calc(var(--spacing-12) + var(--spacing-5));
+  --survey-grid-line: color-mix(
+    in srgb,
+    var(--color-text-secondary) 18%,
+    transparent
+  );
+  --survey-grid-point: color-mix(
+    in srgb,
+    var(--color-text-primary) 66%,
+    transparent
+  );
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--color-background-surface);
+  background-image:
+    radial-gradient(
+      circle at 0 0,
+      var(--survey-grid-point) 0 var(--border-width-thick),
+      transparent calc(var(--border-width-thick) + var(--border-width))
+    ),
+    linear-gradient(
+      to right,
+      var(--survey-grid-line) 0 var(--border-width),
+      transparent var(--border-width)
+    ),
+    linear-gradient(
+      to bottom,
+      var(--survey-grid-line) 0 var(--border-width),
+      transparent var(--border-width)
+    ),
+    radial-gradient(
+      ellipse at 50% 42%,
+      color-mix(in srgb, var(--color-background-orange) 52%, transparent),
+      transparent 62%
+    );
+  background-position:
+    var(--spacing-6) var(--spacing-6),
+    var(--spacing-6) var(--spacing-6),
+    var(--spacing-6) var(--spacing-6),
+    center;
+  background-size:
+    var(--survey-grid-step) var(--survey-grid-step),
+    var(--survey-grid-step) var(--survey-grid-step),
+    var(--survey-grid-step) var(--survey-grid-step),
+    100% 100%;
+}
+
+.generated-ticket-card-wrap {
+  width: 100%;
+  max-width: calc(var(--spacing-12) * 7);
+  min-height: 0;
+  animation: generated-ticket-arrive var(--duration-slow) var(--ease-standard)
+    both;
+}
+
+.generated-ticket-card-wrap > .generated-ticket {
+  width: 100%;
+}
+
+.ticket-voice-control {
+  color: var(--color-text-secondary);
+}
+
+.generated-ticket-instruction {
+  max-width: calc(var(--spacing-12) * 6);
+  margin-inline: auto;
+}
+
+@keyframes generated-ticket-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(var(--spacing-5)) rotate(-1.2deg) scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(0) scale(1);
+  }
+}
+
+.generated-ticket::before,
+.generated-ticket::after {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+}
+
+.generated-ticket::before {
+  background-image:
+    url("/textures/sandpaper.png"),
+    url("/textures/clean-gray-paper.png");
+  background-repeat: repeat;
+  background-size:
+    calc(var(--spacing-12) * 7) auto,
+    calc(var(--spacing-12) * 9) auto;
+  background-blend-mode: multiply, soft-light;
+  mix-blend-mode: multiply;
+  opacity: 0.34;
+  filter: contrast(1.18);
+}
+
+.generated-ticket::after {
+  z-index: 1;
+  background-image:
+    linear-gradient(
+      112deg,
+      transparent 12%,
+      color-mix(in srgb, var(--color-background-surface) 18%, transparent) 28%,
+      color-mix(in srgb, var(--color-background-surface) 72%, transparent) 36%,
+      color-mix(in srgb, var(--color-background-surface) 12%, transparent) 44%,
       transparent 62%
     ),
     repeating-linear-gradient(
-      96deg,
-      color-mix(in srgb, var(--color-text-primary) 6%, transparent) 0,
-      transparent var(--spacing-0-5),
-      color-mix(in srgb, var(--color-background-surface) 12%, transparent)
-        var(--spacing-1)
+      102deg,
+      transparent 0,
+      transparent var(--spacing-2),
+      color-mix(in srgb, var(--color-background-surface) 24%, transparent)
+        var(--spacing-2),
+      transparent calc(var(--spacing-2) + var(--border-width))
     );
+  background-position:
+    120% 0,
+    0 0;
+  background-size:
+    240% 100%,
+    auto;
+  mix-blend-mode: soft-light;
+  opacity: 0.88;
+  transition: background-position var(--duration-slow) var(--ease-standard);
+}
+
+.generated-ticket:hover,
+.generated-ticket:focus-visible {
+  transform: rotate(0.2deg) translateY(calc(var(--spacing-0-5) * -1));
+  box-shadow:
+    var(--shadow-high),
+    inset 0 0 0 var(--border-width)
+      color-mix(in srgb, var(--color-background-surface) 68%, transparent);
+}
+
+.generated-ticket:hover::after,
+.generated-ticket:focus-visible::after {
+  background-position:
+    -80% 0,
+    0 0;
+}
+
+.generated-ticket-stamped {
+  border-style: double;
+  border-color: var(--color-border-emphasized);
+}
+
+.generated-ticket-content {
+  position: relative;
+  z-index: 2;
+}
+
+.generated-ticket-main {
+  position: relative;
+}
+
+.generated-ticket-meta {
+  padding-block-end: var(--spacing-2);
+  border-bottom: var(--border-width) dashed
+    color-mix(in srgb, var(--color-text-primary) 48%, transparent);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.generated-ticket-copy {
+  position: relative;
+}
+
+.generated-ticket-copy::before {
+  position: absolute;
+  inset-block: calc(var(--spacing-2) * -1);
+  inset-inline-start: calc(var(--spacing-3) * -1);
+  width: var(--border-width-thick);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-text-primary) 58%, transparent);
+  content: "";
+  transform: rotate(1.5deg);
+}
+
+.generated-ticket-heading {
+  font-family:
+    "Bradley Hand", "Segoe Print", "Comic Sans MS", var(--font-family-body);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--text-display-3-leading);
+  transform: rotate(-0.25deg);
+}
+
+.generated-ticket-details {
+  padding-block-start: var(--spacing-2);
+  border-top: var(--border-width) solid
+    color-mix(in srgb, var(--color-text-primary) 32%, transparent);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.generated-ticket-stamp {
+  position: absolute;
+  inset-block-end: var(--spacing-12);
+  inset-inline-end: var(--spacing-4);
+  padding: var(--spacing-1) var(--spacing-2);
+  border: var(--border-width-thick) double
+    color-mix(in srgb, var(--color-text-primary) 62%, transparent);
+  border-radius: var(--radius-sm);
+  letter-spacing: 0.08em;
+  opacity: 0.72;
+  transform: rotate(-8deg);
+}
+
+.generated-ticket-stub {
+  position: relative;
+  border-top: var(--border-width-thick) dashed
+    color-mix(in srgb, var(--color-text-primary) 48%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-background-surface) 28%,
+    transparent
+  );
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.generated-ticket-stub::before,
+.generated-ticket-stub::after {
+  position: absolute;
+  inset-block-start: calc(var(--spacing-3) * -1);
+  width: var(--spacing-5);
+  height: var(--spacing-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-background-body);
+  content: "";
+}
+
+.generated-ticket-stub::before {
+  inset-inline-start: calc(var(--spacing-3) * -1);
+}
+
+.generated-ticket-stub::after {
+  inset-inline-end: calc(var(--spacing-3) * -1);
+}
+
+.generated-ticket-stub-kept .generated-ticket-stub {
+  background-color: color-mix(
+    in srgb,
+    var(--color-background-yellow) 52%,
+    transparent
+  );
+  transform: translateY(var(--spacing-0-5)) rotate(0.2deg);
+}
+
+.generated-ticket-permission {
+  font-family:
+    "Bradley Hand", "Segoe Print", "Comic Sans MS", var(--font-family-body);
+}
+
+.generated-ticket .astryx-button-group {
+  width: 100%;
+  transform: rotate(0.2deg);
+}
+
+.generated-ticket .astryx-button {
+  border-color: color-mix(
+    in srgb,
+    var(--color-text-primary) 54%,
+    transparent
+  );
+  background: color-mix(
+    in srgb,
+    var(--color-background-surface) 48%,
+    transparent
+  );
+  box-shadow: none;
+  font-family:
+    "Bradley Hand", "Segoe Print", "Comic Sans MS", var(--font-family-body);
+}
+
+.generated-ticket-status {
+  min-height: var(--spacing-4);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 @media (min-width: 48rem) {
@@ -252,7 +897,13 @@ input {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .journey-route-canvas {
+  .journey-route-canvas,
+  .journey-onboarding-start-copy,
+  .generated-ticket-card-wrap,
+  .generated-ticket,
+  .generated-ticket::after,
+  .hume-voice-control.astryx-button::before {
+    animation: none;
     transition: none;
   }
 }

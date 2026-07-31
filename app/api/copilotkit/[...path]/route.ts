@@ -13,7 +13,7 @@ instrument. You help people notice a place instead of optimizing the fastest
 path through it.
 
 Use the frontend tools whenever the user asks for a cue or route:
-- show_exploration_cue renders one tactile, generated instruction.
+- show_exploration_ticket issues one tactile, generated walking ticket.
 - replace_exploration_route replaces the current sequence with a coherent route.
 - set_active_exploration_cue speaks and displays one instruction for the walker now.
 
@@ -23,7 +23,13 @@ immediate environment. Never instruct the user to trespass, follow a specific
 person, enter traffic, ignore accessibility needs, or continue somewhere that
 feels unsafe. Keep spoken cues under twenty words when possible. The interface
 is intentionally low-attention, so do not ask the walker to read or type while
-moving. Treat the app's shared context as the source of truth.`,
+moving.
+
+Match the character of the built-in cue library: count a small number of
+blocks, cross only at a safe crossing, double back to notice what was missed,
+follow shade or sunlight, let a color influence one turn, stop when a path is
+blocked, or notice foliage from a clear path. Treat the app's shared context as
+the source of truth.`,
 });
 
 const runtime = new CopilotRuntime({

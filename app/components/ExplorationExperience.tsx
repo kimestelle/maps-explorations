@@ -6,9 +6,14 @@ import {
   useConfigureSuggestions,
   useFrontendTool,
 } from "@copilotkit/react-core/v2";
+import {
+  type ConnectOptions,
+  useVoice,
+} from "@humeai/voice-react";
 import { AppShell } from "@astryxdesign/core/AppShell";
 import { Button } from "@astryxdesign/core/Button";
 import { ButtonGroup } from "@astryxdesign/core/ButtonGroup";
+import { ClickableCard } from "@astryxdesign/core/ClickableCard";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import {
@@ -19,10 +24,16 @@ import {
 import { StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CameraOverlay } from "./CameraOverlay";
-import { GeneratedCueCard } from "./GeneratedCueCard";
+import { FullMapDialog } from "./FullMapDialog";
+import { GeneratedJourneyTicket } from "./GeneratedJourneyTicket";
 import { JourneyRouteCanvas } from "./JourneyRouteCanvas";
+import {
+  JourneyOnboarding,
+  type JourneyOnboardingStage,
+} from "./JourneyOnboarding";
 import {
   distanceBetween,
   explorationCueSchema,
@@ -30,17 +41,20 @@ import {
   initialRoute,
   journeyDistance,
   previewJourney,
+  routeForDuration,
   type ExplorationCue,
   type ExplorationRoute,
   type JourneyArtifact,
   type JourneyPoint,
 } from "../lib/exploration";
+import { reverseGeocodeArea } from "../lib/google-maps-client";
 import { downloadJourneyKeepsake } from "../lib/keepsake";
 
 type FlowStage =
   | "intro"
   | "pocket"
   | "cue"
+  | "ticket"
   | "detour"
   | "time-check"
   | "collected";
@@ -49,6 +63,7 @@ const stageOrder: FlowStage[] = [
   "intro",
   "pocket",
   "cue",
+  "ticket",
   "detour",
   "time-check",
   "collected",
@@ -58,6 +73,7 @@ const stageProgress: Record<FlowStage, number> = {
   intro: 0.68,
   pocket: 0.72,
   cue: 0.82,
+  ticket: 0.86,
   detour: 0.88,
   "time-check": 0.94,
   collected: 1,
@@ -67,9 +83,15 @@ const stageArtifacts: Record<FlowStage, number> = {
   intro: 0,
   pocket: 0,
   cue: 1,
+  ticket: 1,
   detour: 2,
   "time-check": 3,
   collected: 4,
+};
+
+type HumeTokenPayload = {
+  accessToken: string;
+  configId: string | null;
 };
 
 function playAttentionCue() {
@@ -109,6 +131,21 @@ function speak(message: string, enabled: boolean) {
 }
 
 export function ExplorationExperience() {
+  const {
+    connect: connectHumeSocket,
+    disconnect: disconnectHume,
+    error: humeError,
+    isAudioMuted,
+    isPlaying: isHumeSpeaking,
+    sendAssistantInput,
+    setVolume: setHumeVolume,
+    status: humeStatus,
+    unmuteAudio,
+  } = useVoice();
+  const [onboardingStage, setOnboardingStage] =
+    useState<JourneyOnboardingStage | "done">("destination");
+  const [destination, setDestination] = useState("");
+  const [duration, setDuration] = useState("10-30");
   const [stage, setStage] = useState<FlowStage>("intro");
   const [route, setRoute] = useState<ExplorationRoute>(initialRoute);
   const [activeCueIndex, setActiveCueIndex] = useState(0);
@@ -118,7 +155,17 @@ export function ExplorationExperience() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsedMinutes, setElapsedMinutes] = useState(9);
+  const [humeConnectionError, setHumeConnectionError] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [areaLabel, setAreaLabel] = useState<string | null>(null);
+  const [isGeneratingCue, setIsGeneratingCue] = useState(false);
+  const [pendingCue, setPendingCue] = useState<ExplorationCue | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  const pointsRef = useRef(points);
+  const disconnectHumeRef = useRef(disconnectHume);
+  const humeAuthPromiseRef = useRef<Promise<HumeTokenPayload> | null>(null);
+  const pendingSpeechRef = useRef<string | null>(null);
+  const areaResolutionStartedRef = useRef(false);
 
   const activeCue = route.cues[activeCueIndex] ?? route.cues[0];
   const distance = useMemo(() => journeyDistance(points), [points]);
@@ -127,6 +174,25 @@ export function ExplorationExperience() {
     Math.min(4, artifacts.length),
   );
   const currentStageNumber = stageOrder.indexOf(stage) + 1;
+  const voiceLabel = !voiceEnabled
+    ? "voice off"
+    : humeStatus.value === "connecting"
+      ? "hume connecting"
+      : humeStatus.value === "connected"
+        ? isHumeSpeaking
+          ? "hume speaking"
+          : "hume listening"
+        : humeConnectionError || humeStatus.value === "error"
+          ? "voice fallback"
+          : "voice on";
+
+  useEffect(() => {
+    pointsRef.current = points;
+  }, [points]);
+
+  useEffect(() => {
+    disconnectHumeRef.current = disconnectHume;
+  }, [disconnectHume]);
 
   useEffect(() => {
     if (!startedAt || stage === "intro" || stage === "collected") return;
@@ -140,20 +206,244 @@ export function ExplorationExperience() {
   }, [stage, startedAt]);
 
   useEffect(() => {
+    if (onboardingStage !== "starting") return;
+    const timer = window.setTimeout(() => setOnboardingStage("done"), 1_100);
+    return () => window.clearTimeout(timer);
+  }, [onboardingStage]);
+
+  const loadHumeAuth = useCallback(() => {
+    if (!humeAuthPromiseRef.current) {
+      const request = fetch("/api/hume/token", {
+        cache: "no-store",
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("Hume token request failed");
+          return (await response.json()) as HumeTokenPayload;
+        })
+        .catch((error) => {
+          humeAuthPromiseRef.current = null;
+          throw error;
+        });
+      humeAuthPromiseRef.current = request;
+    }
+    return humeAuthPromiseRef.current;
+  }, []);
+
+  useEffect(() => {
+    void loadHumeAuth().catch(() => undefined);
+  }, [loadHumeAuth]);
+
+  useEffect(() => {
     return () => {
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
       window.speechSynthesis?.cancel();
+      void disconnectHumeRef.current();
     };
   }, []);
+
+  const connectHume = useCallback(async () => {
+    if (humeStatus.value === "connected") return true;
+    if (humeStatus.value === "connecting") return true;
+
+    try {
+      const data = await loadHumeAuth();
+      const options: ConnectOptions = {
+        auth: {
+          type: "accessToken",
+          value: data.accessToken,
+        },
+        sessionSettings: {
+          type: "session_settings",
+          systemPrompt: `You are Drift, a calm voice guide for exploratory
+walking. Speak in short, warm phrases. Favor sensory attention, reversible
+detours, and curiosity over efficient navigation. Never encourage trespassing,
+unsafe crossings, pursuing people or vehicles, or looking at the screen while
+moving. The walker may skip any instruction.`,
+        },
+        audioConstraints: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      };
+
+      if (data.configId) options.configId = data.configId;
+      await connectHumeSocket(options);
+      setHumeConnectionError(false);
+      return true;
+    } catch {
+      setHumeConnectionError(true);
+      return false;
+    }
+  }, [connectHumeSocket, humeStatus.value, loadHumeAuth]);
+
+  useEffect(() => {
+    if (humeStatus.value !== "connected") return;
+
+    setHumeVolume(1);
+    if (isAudioMuted) unmuteAudio();
+
+    const pendingSpeech = pendingSpeechRef.current;
+    if (!pendingSpeech) return;
+    pendingSpeechRef.current = null;
+    sendAssistantInput(pendingSpeech);
+  }, [
+    humeStatus.value,
+    isAudioMuted,
+    sendAssistantInput,
+    setHumeVolume,
+    unmuteAudio,
+  ]);
+
+  useEffect(() => {
+    if (!humeError || !voiceEnabled) return;
+
+    const pendingSpeech = pendingSpeechRef.current;
+    if (!pendingSpeech) return;
+    pendingSpeechRef.current = null;
+    speak(pendingSpeech, true);
+  }, [humeError, voiceEnabled]);
+
+  const guideSpeak = useCallback(
+    async (message: string) => {
+      if (!voiceEnabled) return;
+
+      if (humeStatus.value === "connected") {
+        setHumeVolume(1);
+        if (isAudioMuted) unmuteAudio();
+        sendAssistantInput(message);
+        return;
+      }
+
+      pendingSpeechRef.current = message;
+      const connectionStarted = await connectHume();
+      if (!connectionStarted) {
+        pendingSpeechRef.current = null;
+        speak(message, true);
+      }
+    },
+    [
+      connectHume,
+      humeStatus.value,
+      isAudioMuted,
+      sendAssistantInput,
+      setHumeVolume,
+      unmuteAudio,
+      voiceEnabled,
+    ],
+  );
+
+  const toggleVoice = useCallback(() => {
+    if (voiceEnabled) {
+      pendingSpeechRef.current = null;
+      setVoiceEnabled(false);
+      window.speechSynthesis?.cancel();
+      void disconnectHume();
+      return;
+    }
+
+    setVoiceEnabled(true);
+    setHumeConnectionError(false);
+    void connectHume();
+  }, [connectHume, disconnectHume, voiceEnabled]);
 
   const deliverCue = useCallback(
     (cue: ExplorationCue) => {
       playAttentionCue();
-      speak(`${cue.instruction} ${cue.permission}`, voiceEnabled);
+      void guideSpeak(`${cue.instruction} ${cue.permission}`);
     },
-    [voiceEnabled],
+    [guideSpeak],
+  );
+
+  const resolveAreaLabel = useCallback(
+    async (point: JourneyPoint) => {
+      if (areaLabel) return areaLabel;
+      if (areaResolutionStartedRef.current) return null;
+
+      areaResolutionStartedRef.current = true;
+      try {
+        const nextAreaLabel = await reverseGeocodeArea(point);
+        if (nextAreaLabel) setAreaLabel(nextAreaLabel);
+        return nextAreaLabel;
+      } catch {
+        areaResolutionStartedRef.current = false;
+        return null;
+      }
+    },
+    [areaLabel],
+  );
+
+  const requestGeneratedCue = useCallback(
+    async (
+      reason: "journey_start" | "block_reached" | "detour_skipped",
+    ) => {
+      setIsGeneratingCue(true);
+      const currentPoints = pointsRef.current;
+      const currentLocation = currentPoints.at(-1) ?? null;
+
+      try {
+        const resolvedArea =
+          areaLabel ??
+          (currentLocation
+            ? await resolveAreaLabel(currentLocation)
+            : null);
+        const response = await fetch("/api/exploration/cue", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            destination,
+            duration,
+            reason,
+            area: resolvedArea,
+            location: currentLocation
+              ? {
+                  lat: Number(currentLocation.lat.toFixed(5)),
+                  lng: Number(currentLocation.lng.toFixed(5)),
+                  accuracyMeters: currentLocation.accuracyMeters ?? null,
+                }
+              : null,
+            recentPath: currentPoints.slice(-8).map((point) => ({
+              lat: Number(point.lat.toFixed(5)),
+              lng: Number(point.lng.toFixed(5)),
+            })),
+            previousCues: route.cues.map((cue) => cue.instruction),
+          }),
+        });
+        if (!response.ok) return null;
+
+        const payload = (await response.json()) as { cue?: unknown };
+        const parsedCue = explorationCueSchema.safeParse(payload.cue);
+        return parsedCue.success ? parsedCue.data : null;
+      } catch {
+        return null;
+      } finally {
+        setIsGeneratingCue(false);
+      }
+    },
+    [
+      areaLabel,
+      destination,
+      duration,
+      resolveAreaLabel,
+      route.cues,
+    ],
+  );
+
+  const activateCue = useCallback(
+    (cue: ExplorationCue) => {
+      setRoute((current) => ({
+        ...current,
+        cues: [cue, ...current.cues.filter((item) => item.id !== cue.id)],
+      }));
+      setActiveCueIndex(0);
+      setStage("cue");
+      deliverCue(cue);
+    },
+    [deliverCue],
   );
 
   useAgentContext({
@@ -166,15 +456,19 @@ export function ExplorationExperience() {
       distanceMeters: Math.round(distance),
       artifactCount: artifacts.length,
       voiceEnabled,
+      humeVoiceState: voiceLabel,
+      destination,
+      duration,
+      approximateArea: areaLabel,
     },
   });
 
   useComponent({
-    name: "show_exploration_cue",
+    name: "show_exploration_ticket",
     description:
-      "Show a generated wayfinding cue using the Drift sandpaper material.",
+      "Issue an interactive, numbered Drift ticket for a wayfinding cue.",
     parameters: explorationCueSchema,
-    render: GeneratedCueCard,
+    render: GeneratedJourneyTicket,
   });
 
   useFrontendTool(
@@ -232,11 +526,13 @@ export function ExplorationExperience() {
     setElapsedMinutes(1);
     setPoints([]);
     setArtifacts([]);
+    setAreaLabel(null);
+    setPendingCue(null);
+    areaResolutionStartedRef.current = false;
     setStage("pocket");
     playAttentionCue();
-    speak(
+    void guideSpeak(
       "You can put your phone away. We will speak when the route needs you.",
-      voiceEnabled,
     );
 
     if (!navigator.geolocation) {
@@ -250,7 +546,11 @@ export function ExplorationExperience() {
           lat: coords.latitude,
           lng: coords.longitude,
           recordedAt: timestamp,
+          accuracyMeters: coords.accuracy,
         };
+        if (!areaResolutionStartedRef.current) {
+          void resolveAreaLabel(nextPoint);
+        }
         setPoints((current) => {
           const previous = current.at(-1);
           if (previous && distanceBetween(previous, nextPoint) < 4) return current;
@@ -262,9 +562,9 @@ export function ExplorationExperience() {
     );
   };
 
-  const beginCue = () => {
-    setStage("cue");
-    deliverCue(activeCue);
+  const beginCue = async () => {
+    const generatedCue = await requestGeneratedCue("journey_start");
+    activateCue(generatedCue ?? activeCue);
   };
 
   const collectArtifact = (imageUrl?: string) => {
@@ -279,15 +579,34 @@ export function ExplorationExperience() {
       },
     ]);
     setCameraOpen(false);
+    setStage("ticket");
+    playAttentionCue();
+    void guideSpeak(
+      "You reached a block. I issued a ticket for this edge of the route.",
+    );
+    setPendingCue(null);
+    void requestGeneratedCue("block_reached").then((nextCue) => {
+      if (nextCue) setPendingCue(nextCue);
+    });
+  };
+
+  const continueFromTicket = () => {
     setStage("detour");
     playAttentionCue();
-    speak(
+    void guideSpeak(
       "Happy hour starts in thirty minutes. Would you be down for their sangria?",
-      voiceEnabled,
     );
   };
 
-  const skipDetour = () => {
+  const skipDetour = async () => {
+    const generatedCue =
+      pendingCue ?? (await requestGeneratedCue("detour_skipped"));
+    setPendingCue(null);
+    if (generatedCue) {
+      activateCue(generatedCue);
+      return;
+    }
+
     const nextIndex = (activeCueIndex + 1) % route.cues.length;
     setActiveCueIndex(nextIndex);
     setStage("cue");
@@ -297,9 +616,8 @@ export function ExplorationExperience() {
   const chooseDetour = () => {
     setStage("time-check");
     playAttentionCue();
-    speak(
+    void guideSpeak(
       "Happy hour starts in thirty minutes. Keep wandering. Continue when you are ready.",
-      voiceEnabled,
     );
   };
 
@@ -313,12 +631,19 @@ export function ExplorationExperience() {
   };
 
   const resetJourney = () => {
+    setOnboardingStage("destination");
+    setDestination("");
+    setDuration("10-30");
     setStage("intro");
     setPoints(previewJourney);
     setArtifacts([]);
     setStartedAt(null);
     setElapsedMinutes(9);
     setActiveCueIndex(0);
+    setAreaLabel(null);
+    setPendingCue(null);
+    setMapOpen(false);
+    areaResolutionStartedRef.current = false;
   };
 
   return (
@@ -329,67 +654,101 @@ export function ExplorationExperience() {
       mobileNav={false}
       variant="surface"
     >
-      <Layout
-        height="fill"
-        content={
-          <LayoutContent
-            className={`flow-content flow-stage-${stage}`}
-            isScrollable={false}
-            padding={0}
-            role="main"
-            label="Drift exploration"
-          >
-            {stage === "time-check" ? (
-              <TimeCheckContent
-                voiceEnabled={voiceEnabled}
-                onToggleVoice={() => setVoiceEnabled((enabled) => !enabled)}
-              />
-            ) : (
-              <RouteContent
-                stage={stage}
-                routeTitle={route.title}
-                cue={activeCue}
-                stageNumber={currentStageNumber}
-                progress={stageProgress[stage]}
-                artifactCount={visibleArtifactCount}
-                distance={distance}
-                elapsedMinutes={elapsedMinutes}
-                voiceEnabled={voiceEnabled}
-                onToggleVoice={() => setVoiceEnabled((enabled) => !enabled)}
-              />
-            )}
-          </LayoutContent>
-        }
-        footer={
-          <FlowFooter
-            stage={stage}
-            onStart={startTracking}
-            onPocketContinue={beginCue}
-            onCollect={() => setCameraOpen(true)}
-            onReachBlock={() => collectArtifact()}
-            onAcceptDetour={chooseDetour}
-            onSkipDetour={skipDetour}
-            onRetour={skipDetour}
-            onDestination={finishJourney}
-            onReset={resetJourney}
-            onSave={() =>
-              void downloadJourneyKeepsake({
-                title: route.title,
-                points,
-                artifacts,
-                durationMinutes: elapsedMinutes,
-              })
-            }
-          />
-        }
-      />
+      {onboardingStage !== "done" ? (
+        <JourneyOnboarding
+          stage={onboardingStage}
+          destination={destination}
+          duration={duration}
+          onDestinationChange={setDestination}
+          onDestinationSubmit={() => {
+            if (destination.trim()) setOnboardingStage("duration");
+          }}
+          onDurationChange={(value) => {
+            setDuration(value);
+            setRoute(routeForDuration(value));
+            setActiveCueIndex(0);
+            setOnboardingStage("starting");
+          }}
+        />
+      ) : (
+        <Layout
+          height="fill"
+          content={
+            <LayoutContent
+              className={`flow-content flow-stage-${stage}`}
+              isScrollable={false}
+              padding={0}
+              role="main"
+              label="Drift exploration"
+            >
+              {stage === "time-check" ? (
+                <TimeCheckContent
+                  voiceLabel={voiceLabel}
+                  onToggleVoice={toggleVoice}
+                  onOpenMap={() => setMapOpen(true)}
+                />
+              ) : (
+                <RouteContent
+                  stage={stage}
+                  routeTitle={route.title}
+                  cue={activeCue}
+                  cueIndex={activeCueIndex}
+                  stageNumber={currentStageNumber}
+                  progress={stageProgress[stage]}
+                  artifactCount={visibleArtifactCount}
+                  distance={distance}
+                  elapsedMinutes={elapsedMinutes}
+                  voiceLabel={voiceLabel}
+                  onToggleVoice={toggleVoice}
+                  onOpenMap={() => setMapOpen(true)}
+                  onReachBlock={() => collectArtifact()}
+                  onCollect={() => setCameraOpen(true)}
+                />
+              )}
+            </LayoutContent>
+          }
+          footer={stage === "cue" ? undefined : (
+            <FlowFooter
+              stage={stage}
+              onStart={startTracking}
+              onPocketContinue={beginCue}
+              onCollect={() => setCameraOpen(true)}
+              onReachBlock={() => collectArtifact()}
+              onTicketContinue={continueFromTicket}
+              onAcceptDetour={chooseDetour}
+              onSkipDetour={skipDetour}
+              onRetour={skipDetour}
+              onDestination={finishJourney}
+              onReset={resetJourney}
+              isGeneratingCue={isGeneratingCue}
+              onSave={() =>
+                void downloadJourneyKeepsake({
+                  title: route.title,
+                  points,
+                  artifacts,
+                  durationMinutes: elapsedMinutes,
+                })
+              }
+            />
+          )}
+        />
+      )}
 
-      {cameraOpen && (
+      {onboardingStage === "done" && cameraOpen && (
         <CameraOverlay
           onCapture={collectArtifact}
           onClose={() => setCameraOpen(false)}
         />
       )}
+
+      <FullMapDialog
+        isOpen={mapOpen}
+        onOpenChange={setMapOpen}
+        points={points}
+        artifacts={artifacts}
+        areaLabel={areaLabel}
+        isLive={startedAt !== null && stage !== "collected"}
+      />
     </AppShell>
   );
 }
@@ -398,27 +757,60 @@ type RouteContentProps = {
   stage: Exclude<FlowStage, "time-check">;
   routeTitle: string;
   cue: ExplorationCue;
+  cueIndex: number;
   stageNumber: number;
   progress: number;
   artifactCount: number;
   distance: number;
   elapsedMinutes: number;
-  voiceEnabled: boolean;
+  voiceLabel: string;
   onToggleVoice: () => void;
+  onOpenMap: () => void;
+  onReachBlock: () => void;
+  onCollect: () => void;
 };
 
 function RouteContent({
   stage,
   routeTitle,
   cue,
+  cueIndex,
   stageNumber,
   progress,
   artifactCount,
   distance,
   elapsedMinutes,
-  voiceEnabled,
+  voiceLabel,
   onToggleVoice,
+  onOpenMap,
+  onReachBlock,
+  onCollect,
 }: RouteContentProps) {
+  if (stage === "cue") {
+    return (
+      <FigmaRouteCueScene
+        cue={cue}
+        cueIndex={cueIndex}
+        voiceLabel={voiceLabel}
+        onToggleVoice={onToggleVoice}
+        onOpenMap={onOpenMap}
+        onComplete={onReachBlock}
+        onCollect={onCollect}
+      />
+    );
+  }
+
+  if (stage === "ticket") {
+    return (
+      <GeneratedTicketArrival
+        cue={cue}
+        voiceLabel={voiceLabel}
+        onToggleVoice={onToggleVoice}
+        onOpenMap={onOpenMap}
+      />
+    );
+  }
+
   const copy: Record<
     RouteContentProps["stage"],
     { title: string; supporting: string }
@@ -434,6 +826,10 @@ function RouteContent({
     cue: {
       title: cue.instruction,
       supporting: cue.permission,
+    },
+    ticket: {
+      title: "Your ticket was issued.",
+      supporting: "Stamp it or keep the stub before you continue.",
     },
     detour: {
       title: "Happy hour starts in 30 minutes.",
@@ -457,22 +853,31 @@ function RouteContent({
         vAlign="center"
       >
         <Text type="code" color="secondary">
-          DRIFT / {String(stageNumber).padStart(2, "0")} OF 06
+          DRIFT / {String(stageNumber).padStart(2, "0")} OF 07
         </Text>
-        <Button
-          className="voice-toggle"
-          label={voiceEnabled ? "voice on" : "voice off"}
-          variant="ghost"
-          size="sm"
-          onClick={onToggleVoice}
-        />
+        <HStack gap={1} vAlign="center">
+          <Button
+            className="map-toggle"
+            label="full map"
+            variant="ghost"
+            size="sm"
+            onClick={onOpenMap}
+          />
+          <Button
+            className="voice-toggle"
+            label={voiceLabel}
+            variant="ghost"
+            size="sm"
+            onClick={onToggleVoice}
+          />
+        </HStack>
       </HStack>
 
       <StackItem className="route-visual" size="fill">
         <JourneyRouteCanvas
           progress={progress}
           artifactCount={artifactCount}
-          isListening={stage === "cue"}
+          isListening={false}
         />
       </StackItem>
 
@@ -497,12 +902,188 @@ function RouteContent({
   );
 }
 
-function TimeCheckContent({
-  voiceEnabled,
+function GeneratedTicketArrival({
+  cue,
+  voiceLabel,
   onToggleVoice,
+  onOpenMap,
 }: {
-  voiceEnabled: boolean;
+  cue: ExplorationCue;
+  voiceLabel: string;
   onToggleVoice: () => void;
+  onOpenMap: () => void;
+}) {
+  return (
+    <VStack
+      className="generated-ticket-arrival"
+      height="100%"
+      padding={4}
+      gap={4}
+    >
+      <HStack as="header" hAlign="between" vAlign="center" gap={3}>
+        <Text type="code">BLOCK FOUND / TICKET ISSUED</Text>
+        <HStack gap={1} vAlign="center">
+          <Button
+            className="map-toggle"
+            label="full map"
+            variant="ghost"
+            size="sm"
+            onClick={onOpenMap}
+          />
+          <Button
+            className="ticket-voice-control"
+            label={voiceLabel}
+            variant="ghost"
+            size="sm"
+            onClick={onToggleVoice}
+          />
+        </HStack>
+      </HStack>
+
+      <VStack
+        className="generated-ticket-card-wrap"
+        height="fill"
+        hAlign="center"
+        vAlign="center"
+        gap={3}
+      >
+        <Text type="code" color="secondary">
+          GENERATED FOR THIS PART OF THE WALK
+        </Text>
+        <GeneratedJourneyTicket {...cue} />
+      </VStack>
+
+      <Text
+        className="generated-ticket-instruction"
+        type="supporting"
+        color="secondary"
+        justify="center"
+        textWrap="balance"
+      >
+        Tap to stamp the ticket. Keep the stub if you want it in the journey.
+      </Text>
+    </VStack>
+  );
+}
+
+function FigmaRouteCueScene({
+  cue,
+  cueIndex,
+  voiceLabel,
+  onToggleVoice,
+  onOpenMap,
+  onComplete,
+  onCollect,
+}: {
+  cue: ExplorationCue;
+  cueIndex: number;
+  voiceLabel: string;
+  onToggleVoice: () => void;
+  onOpenMap: () => void;
+  onComplete: () => void;
+  onCollect: () => void;
+}) {
+  const isNeighborhood =
+    cue.id === "new-neighborhood" ||
+    (cue.id !== "toward-sunlight" && cueIndex % 2 === 1);
+  const routeAsset = isNeighborhood
+    ? "/figma/route-neighborhood.svg"
+    : "/figma/route-sun.svg";
+  const markerAsset = isNeighborhood
+    ? "/figma/route-neighborhood-marker.svg"
+    : "/figma/route-sun-marker.svg";
+
+  return (
+    <VStack
+      className={`figma-route-scene ${
+        isNeighborhood
+          ? "figma-route-scene-neighborhood"
+          : "figma-route-scene-sun"
+      }`}
+      height="100%"
+      gap={0}
+    >
+      <Text className="figma-route-label" type="code">
+        ROUTE 01
+      </Text>
+      <HStack className="route-overlay-controls" gap={1} vAlign="center">
+        <Button
+          className="map-toggle"
+          label="full map"
+          variant="ghost"
+          size="sm"
+          onClick={onOpenMap}
+        />
+        <Button
+          className="hume-voice-control"
+          label={voiceLabel}
+          variant="ghost"
+          size="sm"
+          onClick={onToggleVoice}
+        />
+      </HStack>
+
+      <Image
+        className="figma-route-line"
+        src={routeAsset}
+        alt=""
+        width={177}
+        height={544}
+        priority
+      />
+
+      {isNeighborhood && (
+        <>
+          <Image
+            className="figma-route-artifact figma-route-artifact-one"
+            src="/figma/neighborhood-artifact-one.svg"
+            alt=""
+            width={46}
+            height={52}
+          />
+          <Image
+            className="figma-route-artifact figma-route-artifact-two"
+            src="/figma/neighborhood-artifact-two.svg"
+            alt=""
+            width={46}
+            height={52}
+          />
+        </>
+      )}
+
+      <Button
+        className="figma-route-marker"
+        label="Collect this place"
+        variant="ghost"
+        onClick={onCollect}
+      >
+        <Image src={markerAsset} alt="" width={22} height={25} />
+      </Button>
+
+      <ClickableCard
+        className="figma-route-cue"
+        label={`Complete cue: ${cue.instruction}`}
+        onClick={onComplete}
+        padding={4}
+        variant="default"
+        elevation="none"
+      >
+        <Heading level={1} type="display-3" justify="center" textWrap="balance">
+          {cue.instruction}
+        </Heading>
+      </ClickableCard>
+    </VStack>
+  );
+}
+
+function TimeCheckContent({
+  voiceLabel,
+  onToggleVoice,
+  onOpenMap,
+}: {
+  voiceLabel: string;
+  onToggleVoice: () => void;
+  onOpenMap: () => void;
 }) {
   return (
     <VStack
@@ -513,13 +1094,22 @@ function TimeCheckContent({
       vAlign="between"
       gap={4}
     >
-      <Button
-        className="voice-toggle"
-        label={voiceEnabled ? "voice on" : "voice off"}
-        variant="ghost"
-        size="sm"
-        onClick={onToggleVoice}
-      />
+      <HStack className="time-check-controls" gap={1} vAlign="center">
+        <Button
+          className="map-toggle"
+          label="full map"
+          variant="ghost"
+          size="sm"
+          onClick={onOpenMap}
+        />
+        <Button
+          className="voice-toggle"
+          label={voiceLabel}
+          variant="ghost"
+          size="sm"
+          onClick={onToggleVoice}
+        />
+      </HStack>
       <VStack as="section" maxWidth="100%" hAlign="center" gap={3}>
         <Text type="code" color="secondary">
           A SMALL INTERRUPTION
@@ -549,23 +1139,27 @@ function FlowFooter({
   onPocketContinue,
   onCollect,
   onReachBlock,
+  onTicketContinue,
   onAcceptDetour,
   onSkipDetour,
   onRetour,
   onDestination,
   onReset,
+  isGeneratingCue,
   onSave,
 }: {
   stage: FlowStage;
   onStart: () => void;
-  onPocketContinue: () => void;
+  onPocketContinue: () => void | Promise<void>;
   onCollect: () => void;
   onReachBlock: () => void;
+  onTicketContinue: () => void;
   onAcceptDetour: () => void;
-  onSkipDetour: () => void;
-  onRetour: () => void;
+  onSkipDetour: () => void | Promise<void>;
+  onRetour: () => void | Promise<void>;
   onDestination: () => void;
   onReset: () => void;
+  isGeneratingCue: boolean;
   onSave: () => void;
 }) {
   return (
@@ -589,7 +1183,7 @@ function FlowFooter({
           variant="secondary"
           size="lg"
           width="100%"
-          onClick={onPocketContinue}
+          clickAction={onPocketContinue}
         />
       )}
       {stage === "cue" && (
@@ -610,6 +1204,15 @@ function FlowFooter({
           />
         </VStack>
       )}
+      {stage === "ticket" && (
+        <Button
+          label="continue with this ticket"
+          variant="primary"
+          size="lg"
+          width="100%"
+          onClick={onTicketContinue}
+        />
+      )}
       {stage === "detour" && (
         <ButtonGroup label="Choose the detour" size="lg">
           <Button
@@ -619,10 +1222,10 @@ function FlowFooter({
             onClick={onAcceptDetour}
           />
           <Button
-            label="No, keep walking"
+            label={isGeneratingCue ? "Finding your next cue" : "No, keep walking"}
             variant="secondary"
             width="100%"
-            onClick={onSkipDetour}
+            clickAction={onSkipDetour}
           />
         </ButtonGroup>
       )}
@@ -632,7 +1235,7 @@ function FlowFooter({
             label="Re-tour"
             variant="secondary"
             width="100%"
-            onClick={onRetour}
+            clickAction={onRetour}
           />
           <Button
             label="Take me there"
@@ -669,6 +1272,7 @@ function stageLabel(stage: RouteContentProps["stage"]) {
     intro: "READY WHEN YOU ARE",
     pocket: "POCKET MODE",
     cue: "LISTEN FOR THE TAP",
+    ticket: "TICKET ISSUED",
     detour: "A POSSIBLE DETOUR",
     collected: "JOURNEY COLLECTED",
   };

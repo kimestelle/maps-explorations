@@ -25,7 +25,7 @@ export const explorationRouteSchema = z.object({
   cues: z
     .array(explorationCueSchema)
     .min(2)
-    .max(6)
+    .max(12)
     .describe("An ordered sequence of exploratory cues"),
 });
 
@@ -35,6 +35,7 @@ export type JourneyPoint = {
   lat: number;
   lng: number;
   recordedAt: number;
+  accuracyMeters?: number;
 };
 
 export type JourneyArtifact = {
@@ -45,32 +46,126 @@ export type JourneyArtifact = {
   location?: JourneyPoint;
 };
 
-export const initialRoute: ExplorationRoute = {
-  title: "A route that loosens",
-  cues: [
-    {
-      id: "warm-light",
-      instruction: "Take the next street where the light feels warmer.",
-      sense: "light",
-      durationMinutes: 4,
-      permission: "Skip it if the crossing feels wrong.",
-    },
-    {
-      id: "red-signal",
-      instruction: "Notice something red. Let it choose your next turn.",
-      sense: "chance",
-      durationMinutes: 6,
-      permission: "Any red thing counts.",
-    },
-    {
-      id: "new-block",
-      instruction: "Continue until the block begins to feel unfamiliar.",
-      sense: "sight",
-      durationMinutes: 8,
-      permission: "Turn back whenever you want.",
-    },
-  ],
+export const explorationCueLibrary: ExplorationCue[] = [
+  {
+    id: "two-or-three-blocks",
+    instruction:
+      "Walk straight for two blocks. If the third feels inviting, keep going.",
+    sense: "chance",
+    durationMinutes: 5,
+    permission: "Pause or turn whenever the route feels uncomfortable.",
+  },
+  {
+    id: "next-left",
+    instruction: "Take the next safe left and walk one block.",
+    sense: "chance",
+    durationMinutes: 4,
+    permission: "Wait for a marked crossing when you need one.",
+  },
+  {
+    id: "shade-side",
+    instruction:
+      "Move to the shadier side of the street at the next safe crossing.",
+    sense: "light",
+    durationMinutes: 4,
+    permission: "Stay where you are if crossing is inconvenient.",
+  },
+  {
+    id: "feel-the-find",
+    instruction:
+      "When something feels like a find, follow its direction for one block.",
+    sense: "chance",
+    durationMinutes: 6,
+    permission: "Let the feeling go if it pulls you somewhere private.",
+  },
+  {
+    id: "double-back",
+    instruction: "Double back for one block, then notice what you missed.",
+    sense: "sight",
+    durationMinutes: 5,
+    permission: "Choose another familiar stretch if doubling back feels wrong.",
+  },
+  {
+    id: "red-vehicle",
+    instruction:
+      "Spot a red vehicle. Let its direction choose your next safe turn, then let it go.",
+    sense: "chance",
+    durationMinutes: 5,
+    permission: "Never pursue it or cross against the signal.",
+  },
+  {
+    id: "new-neighborhood",
+    instruction: "Walk until you feel like you’re in a new neighborhood.",
+    sense: "sight",
+    durationMinutes: 12,
+    permission: "Your own feeling decides when you have arrived.",
+  },
+  {
+    id: "marked-crossing",
+    instruction: "At the next marked crossing, cross the street.",
+    sense: "chance",
+    durationMinutes: 3,
+    permission: "Skip it if the crossing is busy or inaccessible.",
+  },
+  {
+    id: "toward-sunlight",
+    instruction: "Walk towards the sun for 30 mins.",
+    sense: "light",
+    durationMinutes: 30,
+    permission: "Avoid glare and choose only comfortable, accessible streets.",
+  },
+  {
+    id: "path-blocked",
+    instruction:
+      "Keep going until your path is blocked, then pause and look around.",
+    sense: "chance",
+    durationMinutes: 10,
+    permission: "Do not enter closed, private, or unsafe space.",
+  },
+  {
+    id: "foliage-nearby",
+    instruction: "Walk until leaves or branches come within arm’s reach.",
+    sense: "touch",
+    durationMinutes: 10,
+    permission: "Stay on a clear path; noticing is enough, no contact required.",
+  },
+];
+
+const cueCountByDuration: Record<string, number> = {
+  "10-30": 4,
+  "30-60": 6,
+  "60-90": 8,
+  open: explorationCueLibrary.length,
 };
+
+const routeCueOrder = [
+  "toward-sunlight",
+  "new-neighborhood",
+  "two-or-three-blocks",
+  "next-left",
+  "shade-side",
+  "feel-the-find",
+  "double-back",
+  "red-vehicle",
+  "marked-crossing",
+  "path-blocked",
+  "foliage-nearby",
+];
+
+export function routeForDuration(duration: string): ExplorationRoute {
+  const cueCount = cueCountByDuration[duration] ?? cueCountByDuration["10-30"];
+  const orderedCues = routeCueOrder.flatMap((cueId) => {
+    const cue = explorationCueLibrary.find((candidate) => candidate.id === cueId);
+    return cue ? [cue] : [];
+  });
+
+  return {
+    title: "Ways to lose the line",
+    cues: orderedCues.slice(0, cueCount),
+  };
+}
+
+export const initialRoute = routeForDuration("10-30");
 
 export const previewJourney: JourneyPoint[] = [
   { lat: 37.77472, lng: -122.42412, recordedAt: 0 },
