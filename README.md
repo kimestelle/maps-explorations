@@ -1,5 +1,7 @@
 # Drift
 
+### live: https://drift-map-exploration.iamestellekim.chatgpt.site 
+
 Drift is a low-attention exploration instrument. It records the route a person
 actually walks, reveals only the path itself, speaks sensory cues, and turns
 the accumulated line and discoveries into a keepsake.
